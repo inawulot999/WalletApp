@@ -36,6 +36,12 @@ class WalletMvpApplicationTests {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/wallet/balance").param("userId", userId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value(userId));
+        mockMvc.perform(get("/api/v1/wallet/balance").param("userId", java.util.UUID.randomUUID().toString())
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/transactions/history").param("userId", java.util.UUID.randomUUID().toString())
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"amara@example.com\",\"password\":\"correct-horse-battery\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.accessToken").isNotEmpty());

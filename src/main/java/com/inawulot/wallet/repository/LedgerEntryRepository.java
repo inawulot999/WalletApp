@@ -9,4 +9,7 @@ import java.util.UUID;
 
 public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> {
     List<LedgerEntry> findByAccountReferenceInOrderByCreatedAtDesc(Collection<String> accountReferences);
+
+    boolean existsByTransactionIdAndAccountReferenceAndSide(UUID transactionId, String accountReference,
+                                                             com.inawulot.wallet.domain.LedgerSide side);
 }

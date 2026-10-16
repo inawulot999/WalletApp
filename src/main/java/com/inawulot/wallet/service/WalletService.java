@@ -8,6 +8,8 @@ import com.inawulot.wallet.repository.LedgerEntryRepository;
 import com.inawulot.wallet.repository.MoneyAccountRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -17,6 +19,8 @@ import java.util.UUID;
 
 @Service
 public class WalletService {
+    @PersistenceContext
+    private EntityManager entityManager;
     private final UserService userService;
     private final MoneyAccountRepository accountRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
@@ -104,6 +108,28 @@ public class WalletService {
     }
 
     private void post(UUID transactionId, MoneyAccount debitAccount, MoneyAccount creditAccount, BigDecimal amount, String memo) {
+        if (ledgerEntryRepository.existsByTransactionIdAndAccountReferenceAndSide(
+                transactionId, debitAccount.getReference(), LedgerSide.DEBIT)) {
+            return;
+        }
+        String debitReference = debitAccount.getReference();
+        String creditReference = creditAccount.getReference();
+        List<MoneyAccount> lockedAccounts = accountRepository.lockByReferences(
+                List.of(debitReference, creditReference));
+        MoneyAccount lockedDebit = lockedAccounts.stream()
+                .filter(account -> account.getReference().equals(debitReference)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Debit account disappeared during posting"));
+        MoneyAccount lockedCredit = lockedAccounts.stream()
+                .filter(account -> account.getReference().equals(creditReference)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Credit account disappeared during posting"));
+        entityManager.refresh(lockedDebit);
+        entityManager.refresh(lockedCredit);
+        if (ledgerEntryRepository.existsByTransactionIdAndAccountReferenceAndSide(
+                transactionId, lockedDebit.getReference(), LedgerSide.DEBIT)) {
+            return;
+        }
+        debitAccount = lockedDebit;
+        creditAccount = lockedCredit;
         debitAccount.requireSameCurrency(creditAccount);
         if (amount.signum() <= 0) {
             throw new IllegalArgumentException("Amount must be greater than zero");
