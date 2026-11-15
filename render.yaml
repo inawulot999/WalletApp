@@ -28,4 +28,36 @@ services:
       - key: WALLET_JWT_ISSUER
         value: wallet-api
       - key: WALLET_CORS_ALLOWED_ORIGIN
-        value: https://inawulot999.github.io
+        value: https://inawulot999.github.io,https://wallet-app-woad-two.vercel.app
+      - key: WALLET_FRONTEND_BASE_URL
+        value: https://wallet-app-woad-two.vercel.app
+      - key: WALLET_OAUTH_REDIRECT_BASE_URL
+        value: https://wallet-api-7dom.onrender.com
+      - key: WALLET_GOOGLE_CLIENT_ID
+        sync: false
+      - key: WALLET_GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: WALLET_APPLE_CLIENT_ID
+        sync: false
+      - key: WALLET_APPLE_CLIENT_SECRET
+        sync: false
+      - key: WALLET_SMTP_ENABLED
+        value: "true"
+      - key: WALLET_SMTP_FROM
+        sync: false
+      - key: WALLET_SMTP_HOST
+        value: smtp.gmail.com
+      - key: WALLET_SMTP_PORT
+        value: "587"
+      - key: WALLET_SMTP_USERNAME
+        sync: false
+      - key: WALLET_SMTP_PASSWORD
+        sync: false
+      - key: WALLET_SMS_ENABLED
+        value: "true"
+      - key: WALLET_TWILIO_ACCOUNT_SID
+        sync: false
+      - key: WALLET_TWILIO_AUTH_TOKEN
+        sync: false
+      - key: WALLET_TWILIO_FROM
+        sync: false

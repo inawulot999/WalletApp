@@ -46,13 +46,38 @@ public class UserService {
     }
 
     @Transactional
-    public synchronized AuthResponse register(RegisterRequest request) {
+    public synchronized WalletUser registerPendingEmail(RegisterRequest request) {
         String email = request.email().trim().toLowerCase();
         if (userRepository.findByEmail(email).isPresent()) throw new DuplicateResourceException("A user with this email already exists");
         WalletUser user = new WalletUser(UUID.randomUUID(), Instant.now(), inputSanitizer.clean(request.fullName(), 160), email,
                 normalizePhoneNumber(request.phoneNumber()), inputSanitizer.clean(request.country(), 2).toUpperCase(),
                 passwordEncoder.encode(request.password()), hashingService.sha256("1234"));
+        user.startEmailVerification("pending", Instant.now());
         userRepository.save(user);
+        return user;
+    }
+
+    @Transactional
+    public void setEmailVerificationCode(WalletUser user, String code) {
+        user.startEmailVerification(passwordEncoder.encode(code), Instant.now().plus(10, ChronoUnit.MINUTES));
+    }
+
+    @Transactional(readOnly = true)
+    public WalletUser findUserByEmail(String email) {
+        return userRepository.findByEmail(email.trim().toLowerCase()).orElse(null);
+    }
+
+    @Transactional
+    public AuthResponse verifyEmail(String email, String code) {
+        WalletUser user = userRepository.findByEmail(email.trim().toLowerCase())
+                .orElseThrow(() -> new ComplianceException("The code is invalid or has expired"));
+        if (user.isEmailVerified() || user.getEmailVerificationCodeHash() == null
+                || user.getEmailVerificationExpiresAt() == null
+                || !user.getEmailVerificationExpiresAt().isAfter(Instant.now())
+                || !passwordEncoder.matches(code, user.getEmailVerificationCodeHash())) {
+            throw new ComplianceException("The code is invalid or has expired");
+        }
+        user.verifyEmail();
         return authResponse(user);
     }
 
@@ -60,6 +85,7 @@ public class UserService {
         WalletUser user = userRepository.findByEmail(request.email().trim().toLowerCase())
                 .orElseThrow(() -> new ComplianceException("Invalid email or password"));
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) throw new ComplianceException("Invalid email or password");
+        if (!user.isEmailVerified()) throw new ComplianceException("Verify your email address before signing in");
         return authResponse(user);
     }
 

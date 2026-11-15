@@ -52,6 +52,10 @@ public class WalletUser {
     private boolean notificationsEnabled;
     private String passwordResetTokenHash;
     private Instant passwordResetExpiresAt;
+    @Column(nullable = false)
+    private boolean emailVerified = true;
+    private String emailVerificationCodeHash;
+    private Instant emailVerificationExpiresAt;
 
     protected WalletUser() {
     }
@@ -184,6 +188,20 @@ public class WalletUser {
 
     public Instant getPasswordResetExpiresAt() {
         return passwordResetExpiresAt;
+    }
+
+    public boolean isEmailVerified() { return emailVerified; }
+    public String getEmailVerificationCodeHash() { return emailVerificationCodeHash; }
+    public Instant getEmailVerificationExpiresAt() { return emailVerificationExpiresAt; }
+    public void startEmailVerification(String codeHash, Instant expiresAt) {
+        this.emailVerified = false;
+        this.emailVerificationCodeHash = codeHash;
+        this.emailVerificationExpiresAt = expiresAt;
+    }
+    public void verifyEmail() {
+        this.emailVerified = true;
+        this.emailVerificationCodeHash = null;
+        this.emailVerificationExpiresAt = null;
     }
 
     public void submitKyc(String bvn, String nin, String residentialAddress) {

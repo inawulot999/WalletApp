@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import "./interactions.css";
+import "./auth.css";
 
 const icon =
   (symbol) =>
@@ -30,6 +31,7 @@ const Bell = icon("◌"),
   Help = icon("?");
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "https://wallet-api-7dom.onrender.com/api/v1";
+const API_ORIGIN = new URL(API_BASE).origin;
 const DEFAULT_USD_TO_NGN_RATE = 1600;
 const ROUTES = ["home", "markets", "convert", "wallet", "profile", "notifications", "search", "action", "asset", "twofactor"];
 const assets = {
@@ -213,6 +215,28 @@ function App() {
     notify(`Welcome, ${next.user.fullName.split(" ")[0]}`);
     go("home");
   };
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const code = params.get("social_code");
+    const socialError = params.get("social_error");
+    if (!code && !socialError) return;
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    if (socialError) {
+      notify("Sign-in could not be completed. Please try again.");
+      return;
+    }
+    fetch(`${API_BASE}/auth/social/exchange`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Unable to complete social sign-in");
+        completeAuth(data);
+      })
+      .catch(() => notify("Sign-in could not be completed. Please try again."));
+  }, []);
   const signOut = () => {
     localStorage.removeItem("wallet_session");
     setSession(null);
@@ -720,6 +744,7 @@ function PasswordResetPage({token=""}) { const [code,setCode]=useState(token); c
 function AuthGateway({ onAuth }) {
   const [mode, setMode] = useState("login");
   const [authMethod, setAuthMethod] = useState("email");
+  const [socialProviders, setSocialProviders] = useState({ google: false, apple: false });
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -729,6 +754,20 @@ function AuthGateway({ onAuth }) {
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/auth/providers`)
+      .then((response) => response.ok ? response.json() : Promise.reject())
+      .then((providers) => { if (active) setSocialProviders(providers); })
+      .catch(() => { if (active) setSocialProviders({ google: false, apple: false }); });
+    return () => { active = false; };
+  }, []);
+  const startSocialLogin = (provider) => {
+    if (socialProviders[provider]) window.location.assign(`${API_ORIGIN}/oauth2/authorization/${provider}`);
+  };
   const update = (event) =>
     setForm({ ...form, [event.target.name]: event.target.value });
   const submit = async (event) => {
@@ -751,7 +790,8 @@ function AuthGateway({ onAuth }) {
       const data = await response.json();
       if (!response.ok)
         throw new Error(data.message || "Unable to authenticate");
-      onAuth(data);
+      if (mode === "register") setVerificationPending(true);
+      else onAuth(data);
     } catch (problem) {
       setError(problem.message || "Network error");
     } finally {
@@ -759,134 +799,86 @@ function AuthGateway({ onAuth }) {
     }
   };
   return (
-    <main className="auth-shell">
-      <section className="auth-card">
-        <div className="auth-brand">
-          <div className="auth-logo">W</div>
-          <span>WalletApp</span>
+    <main className="auth-shell auth-layout">
+      <aside className="auth-story" aria-label="WalletApp overview">
+        <div className="auth-story-brand"><span className="auth-logo">W</span><span>WalletApp</span></div>
+        <div className="auth-story-copy">
+          <span className="auth-eyebrow">YOUR WALLET, MADE CLEAR</span>
+          <h2>One secure place for your money.</h2>
+          <p>Sign in to see your assets, follow activity, and manage your wallet with confidence.</p>
         </div>
-        <div className="auth-copy">
-          <h1>{authMethod === "phone" ? "Sign in with phone" : mode === "login" ? "Welcome back" : "Create your account"}</h1>
-          <p>
-            {authMethod === "phone"
-              ? "We will send a one-time code to your registered phone number."
-              : mode === "login"
-              ? "Log in to manage your digital assets securely."
-              : "Set up your secure wallet in a few moments."}
-          </p>
+        <div className="auth-story-art" aria-hidden="true">
+          <div className="auth-art-orbit auth-art-orbit-one" />
+          <div className="auth-art-orbit auth-art-orbit-two" />
+          <div className="auth-art-card"><span>WALLETAPP</span><strong>Money in motion.<br />Clarity in control.</strong><i>✦</i></div>
+          <div className="auth-art-glow" />
         </div>
-        <div className="auth-methods">
-          <button className={`method ${authMethod === "email" ? "active" : ""}`} type="button" onClick={() => { setAuthMethod("email"); setError(""); }}>Email</button>
-          <button
-            className={`method ${authMethod === "phone" ? "active" : ""}`}
-            type="button"
-            onClick={() => { setAuthMethod("phone"); setMode("login"); setError(""); }}
-          >
-            Phone
+        <div className="auth-story-points">
+          <span><b>01</b> Protected account access</span>
+          <span><b>02</b> A clear view of activity</span>
+          <span><b>03</b> Wallet tools in one place</span>
+        </div>
+      </aside>
+
+      <section className="auth-card auth-card-new">
+        <div className="auth-card-mobile-brand"><span className="auth-logo">W</span><span>WalletApp</span></div>
+        <div className="auth-tabs" role="tablist" aria-label="Account access">
+          <button type="button" role="tab" aria-selected={mode === "register"} className={mode === "register" ? "selected" : ""}
+            onClick={() => { setMode("register"); if (authMethod === "phone") setAuthMethod("email"); setError(""); }}>Create account</button>
+          <button type="button" role="tab" aria-selected={mode === "login"} className={mode === "login" ? "selected" : ""}
+            onClick={() => { setMode("login"); setError(""); }}>Log in</button>
+        </div>
+        <div className="auth-copy auth-copy-new">
+          <h1>{verificationPending ? "Verify your email" : authMethod === "phone" ? "Sign in with your phone" : mode === "login" ? "Welcome back" : "Create your account"}</h1>
+          <p>{verificationPending ? `Enter the 6-digit code sent to ${form.email}.` : authMethod === "phone" ? "We’ll send a one-time code to your registered number." : mode === "login" ? "Access your WalletApp account securely." : "A few details are all you need to get started."}</p>
+        </div>
+        <div className="auth-methods auth-methods-new" role="tablist" aria-label="Sign-in method">
+          <button type="button" role="tab" aria-selected={authMethod === "email"} className={authMethod === "email" ? "active" : ""}
+            onClick={() => { setAuthMethod("email"); setError(""); }}>Email</button>
+          <button type="button" role="tab" aria-selected={authMethod === "phone"} className={authMethod === "phone" ? "active" : ""}
+            onClick={() => { setAuthMethod("phone"); setMode("login"); setError(""); }}>Mobile</button>
+        </div>
+        {verificationPending ? <form className="gateway-form gateway-form-new" onSubmit={async (event) => {
+          event.preventDefault(); setLoading(true); setError("");
+          try {
+            const response = await fetch(`${API_BASE}/auth/email-verification/confirm`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, code: verificationCode }) });
+            const data = await response.json(); if (!response.ok) throw new Error(data.message || "Unable to verify email"); onAuth(data);
+          } catch (problem) { setError(problem.message || "Network error"); } finally { setLoading(false); }
+        }}>
+          <label>6-digit verification code<input inputMode="numeric" autoComplete="one-time-code" maxLength="6" value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, ""))} placeholder="123456" required /></label>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button className="gateway-submit gateway-submit-new" disabled={loading}>{loading ? "Verifying…" : "Verify email and continue"}</button>
+          <button type="button" className="forgot forgot-new" disabled={loading} onClick={async () => { setLoading(true); setError(""); try { const response = await fetch(`${API_BASE}/auth/email-verification/request`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "Unable to resend code"); setError(data.message); } catch (problem) { setError(problem.message || "Network error"); } finally { setLoading(false); } }}>Resend code</button>
+        </form> : authMethod === "phone" ? <PhoneOtpForm onAuth={onAuth} /> : (
+          <form className="gateway-form gateway-form-new" onSubmit={submit}>
+            {mode === "register" && <>
+              <label>Full name<input name="fullName" autoComplete="name" placeholder="Enter your full name" value={form.fullName} onChange={update} required /></label>
+            </>}
+            <label>Email address<input name="email" type="email" autoComplete="email" placeholder="name@example.com" value={form.email} onChange={update} required /></label>
+            {mode === "register" && <label>Mobile number<input name="phoneNumber" type="tel" autoComplete="tel" placeholder="+234 801 234 5678" value={form.phoneNumber} onChange={update} required /></label>}
+            <label className="password-label">Password
+              <span className="password-input-wrap"><input name="password" type={passwordVisible ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"}
+                placeholder={mode === "login" ? "Enter your password" : "Create a password"} minLength="12" value={form.password} onChange={update} required />
+                <button type="button" className="password-toggle" aria-label={passwordVisible ? "Hide password" : "Show password"} onClick={() => setPasswordVisible(!passwordVisible)}>{passwordVisible ? "Hide" : "Show"}</button>
+              </span>
+            </label>
+            {mode === "register" && <p className="auth-field-hint">Use at least 12 characters for your password.</p>}
+            {mode === "login" && <button type="button" className="forgot forgot-new" onClick={() => window.location.assign(`${window.location.pathname}?forgotPassword=1`)}>Forgot password?</button>}
+            {error && <p className="auth-error" role="alert">{error}</p>}
+            <button className="gateway-submit gateway-submit-new" disabled={loading}>{loading ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>
+          </form>
+        )}
+        {!verificationPending && <><div className="divider divider-new"><span>or continue with</span></div>
+        <div className="social-row social-row-new">
+          <button type="button" disabled={!socialProviders.google} title={socialProviders.google ? "Continue with Google" : "Google sign-in is not configured yet"} onClick={() => startSocialLogin("google")}>
+            <span className="google-mark" aria-hidden="true">G</span><span>{socialProviders.google ? "Google" : "Google unavailable"}</span>
+          </button>
+          <button type="button" disabled={!socialProviders.apple} title={socialProviders.apple ? "Continue with Apple" : "Apple sign-in is not configured yet"} onClick={() => startSocialLogin("apple")}>
+            <span className="apple-mark" aria-hidden="true">●</span><span>{socialProviders.apple ? "Apple" : "Apple unavailable"}</span>
           </button>
         </div>
-        {authMethod === "phone" ? <PhoneOtpForm onAuth={onAuth} /> : <>
-        <form className="gateway-form" onSubmit={submit}>
-          {mode === "register" && (
-            <>
-              <label>
-                Full name
-                <input
-                  name="fullName"
-                  placeholder="Enter your full name"
-                  value={form.fullName}
-                  onChange={update}
-                  required
-                />
-              </label>
-              <label>
-                Phone number
-                <input
-                  name="phoneNumber"
-                  placeholder="+234 801 234 5678"
-                  value={form.phoneNumber}
-                  onChange={update}
-                  required
-                />
-              </label>
-            </>
-          )}
-          <label>
-            Email
-            <input
-              name="email"
-              type="email"
-              placeholder="Enter your email"
-              value={form.email}
-              onChange={update}
-              required
-            />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              placeholder="Enter your password"
-              minLength="12"
-              value={form.password}
-              onChange={update}
-              required
-            />
-          </label>
-          {mode === "login" && (
-            <button
-              type="button"
-              className="forgot"
-              onClick={() => window.location.assign(`${window.location.pathname}?forgotPassword=1`)}
-            >
-              Forgot password?
-            </button>
-          )}
-          {error && <p className="auth-error">{error}</p>}
-          <button className="gateway-submit" disabled={loading}>
-            {loading
-              ? "Please wait…"
-              : mode === "login"
-                ? "Log in"
-                : "Create account"}
-          </button>
-        </form>
-        <div className="divider">
-          <span>or continue with</span>
-        </div>
-        <div className="social-row">
-          <button
-            type="button"
-            onClick={() => setError("Google sign-in is not connected yet.")}
-          >
-            G <span>Google</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setError("Apple sign-in is not connected yet.")}
-          >
-            ● <span>Apple</span>
-          </button>
-        </div>
-        <p className="auth-switch">
-          {mode === "login" ? "New to WalletApp?" : "Already have an account?"}{" "}
-          <button
-            onClick={() => {
-              setMode(mode === "login" ? "register" : "login");
-              setError("");
-            }}
-          >
-            {mode === "login" ? "Sign up" : "Log in"}
-          </button>
-        </p>
-        <p className="auth-legal">
-          By continuing, you agree to the WalletApp Terms of Service and Privacy
-          Policy.
-        </p>
-        </>}
+        <p className="auth-legal auth-legal-new">By continuing, you agree to the WalletApp Terms of Service and Privacy Policy.</p></>}
       </section>
-      <style>{`html,body,#root{width:100%;height:100%;overflow:auto}.auth-shell{min-height:100dvh;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 18px max(24px,env(safe-area-inset-bottom));background:radial-gradient(ellipse at 80% 0,#30230c 0,transparent 36%),#0d0f12}.auth-card{width:min(100%,430px);padding:28px 24px;background:#17191e;border:1px solid #2b2e34;border-radius:20px;box-shadow:0 22px 70px #0008}.auth-brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px}.auth-logo{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:#f7a600;color:#17120a;font-weight:800}.auth-copy h1{font:700 28px 'Space Grotesk';margin:29px 0 7px}.auth-copy p,.auth-legal{color:#8f96a3;font-size:12px;line-height:1.5}.auth-methods{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:24px 0 17px}.method{padding:10px;border-radius:8px;background:#111317;color:#9ba1ab;border:1px solid #292d34;font-size:12px}.method.active{color:#f7a600;border-color:#f7a600;background:#2a210e}.gateway-form{display:grid;gap:13px}.gateway-form label{display:grid;gap:6px;color:#bac0c8;font-size:11px}.gateway-form input{width:100%;padding:13px 12px;border:1px solid #30343b;border-radius:9px;background:#101216;color:#f5f5f5;outline:0}.gateway-form input:focus{border-color:#f7a600}.forgot{justify-self:end;color:#f7a600;font-size:11px;margin-top:-4px}.gateway-submit{margin-top:4px;width:100%;padding:13px;border-radius:9px;background:#f7a600;color:#1b150a;font-weight:700}.gateway-submit:disabled{opacity:.5}.divider{display:flex;align-items:center;gap:10px;margin:21px 0;color:#737b86;font-size:10px}.divider:before,.divider:after{content:'';height:1px;flex:1;background:#2c3036}.social-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.social-row button{padding:11px;border:1px solid #30343b;border-radius:9px;background:#1b1d22;color:#eef0f2;font-size:12px}.auth-switch{text-align:center;margin:23px 0 13px;color:#9ba1ab;font-size:12px}.auth-switch button{color:#f7a600;font-weight:700}.auth-legal{text-align:center;margin:0;font-size:10px}@media(min-width:481px){.auth-card{border-radius:24px}}`}</style>
     </main>
   );
 }
